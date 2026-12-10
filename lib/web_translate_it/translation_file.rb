@@ -8,11 +8,11 @@ module WebTranslateIt
   # This class allows to manipulate TranslationFiles, more specifically upload and download them.
   # If you pass a Locale to the master language file you will be able to
   # manipulate a _target_ language file.
-  class TranslationFile # rubocop:todo Metrics/ClassLength
+  class TranslationFile
 
-    attr_accessor :id, :file_path, :locale, :api_key, :updated_at, :remote_checksum, :master_id, :fresh
+    attr_accessor :id, :file_path, :locale, :api_key, :updated_at, :remote_checksum, :master_id, :fresh, :digest
 
-    Result = Struct.new(:success, :output)
+    Result = Backend::Result
 
     def self.from_api(project_file, api_key)
       new(
@@ -27,7 +27,23 @@ module WebTranslateIt
       )
     end
 
-    def initialize(id, file_path, locale, api_key, updated_at: nil, remote_checksum: '', master_id: nil, fresh: nil)
+    # A file as the API v2 manifest lists it: `file_id` is always the source file, and the
+    # checksum is an MD5. `up_to_date` false means the checksum is stale.
+    def self.from_manifest(entry, api_key)
+      new(
+        entry.file_id,
+        entry.path,
+        entry.locale_code,
+        api_key,
+        updated_at: entry.content_changed_at,
+        remote_checksum: entry.checksum,
+        master_id: entry.source ? nil : entry.file_id,
+        fresh: entry.up_to_date,
+        digest: Digest::MD5
+      )
+    end
+
+    def initialize(id, file_path, locale, api_key, updated_at: nil, remote_checksum: '', master_id: nil, fresh: nil, digest: nil)
       self.id         = id
       self.file_path  = file_path
       self.locale     = locale
@@ -36,6 +52,7 @@ module WebTranslateIt
       self.remote_checksum = remote_checksum
       self.master_id  = master_id
       self.fresh      = fresh
+      self.digest     = digest
     end
 
     # Fetch a language file.
@@ -51,14 +68,7 @@ module WebTranslateIt
     #   file.fetch(true) # force to re-download the file, will return the content of the file with a 200 OK
     #
     def fetch(connection, force = false)
-      return skipped unless outdated?(force)
-
-      make_directory
-      with_display(display_columns) do
-        response = connection.get(api_url)
-        File.open(file_path, 'wb') { |file| file << response.body } if response.code.to_i == 200
-        response
-      end
+      Backend.wrap(connection).download(self, force: force)
     end
 
     # Write a language file taken out of a project archive, as downloaded by
@@ -91,8 +101,7 @@ module WebTranslateIt
     end
 
     def fetch_remote_content(connection)
-      response = connection.get(api_url)
-      response.body if response.code.to_i == 200
+      Backend.wrap(connection).remote_content(self)
     end
 
     # Update a language file to Web Translate It by performing a PUT Request.
@@ -106,31 +115,8 @@ module WebTranslateIt
     #
     # Note that the request might or might not eventually be acted upon, as it might be disallowed when processing
     # actually takes place. This is due to the fact that language file imports are handled by background processing.
-    def upload(connection, merge: false, ignore_missing: false, label: nil, minor_changes: false, force: false, rename_others: false, destination_path: nil) # rubocop:todo Metrics/AbcSize, Metrics/MethodLength
-      display = [file_path, "#{StringUtil.checksumify(local_checksum.to_s)}..#{StringUtil.checksumify(remote_checksum.to_s)}"]
-      if File.exist?(file_path)
-        if force || (remote_checksum != local_checksum)
-          File.open(file_path) do |file|
-            params = [
-              ['merge', merge.to_s],
-              ['ignore_missing', ignore_missing.to_s],
-              ['label', label.to_s],
-              ['minor_changes', minor_changes.to_s],
-              ['rename_others', rename_others.to_s],
-              ['file', file]
-            ]
-            params += [['name', destination_path]] unless destination_path.nil?
-            return with_display(display) do
-              connection.put(api_url) { |req| req.set_form params, 'multipart/form-data' }
-            end
-          end
-        else
-          display.push StringUtil.success('Skipped')
-        end
-      else
-        display.push StringUtil.failure("Can't push #{file_path}. File doesn't exist locally.")
-      end
-      Result.new(true, display)
+    def upload(connection, **)
+      Backend.wrap(connection).upload(self, **)
     end
 
     # Create a master language file to Web Translate It by performing a POST Request.
@@ -144,81 +130,50 @@ module WebTranslateIt
     # Note that the request might or might not eventually be acted upon, as it might be disallowed when processing
     # actually takes place. This is due to the fact that language file imports are handled by background processing.
     #
-    def create(connection) # rubocop:todo Metrics/AbcSize, Metrics/MethodLength
-      display = [file_path, "#{StringUtil.checksumify(local_checksum.to_s)}..[     ]"]
-      if File.exist?(file_path)
-        File.open(file_path) do |file|
-          params = [['name', file_path], ['file', file]]
-          return with_display(display) do
-            connection.post(api_url_for_create) { |req| req.set_form params, 'multipart/form-data' }
-          end
-        end
-      else
-        display.push StringUtil.failure("File #{file_path} doesn't exist locally!")
-      end
-      Result.new(true, display)
+    def create(connection)
+      Backend.wrap(connection).create_file(self)
     end
 
     # Delete a master language file from Web Translate It by performing a DELETE Request.
     #
     def delete(connection)
-      display = [file_path]
-      if File.exist?(file_path)
-        with_display(display) { connection.delete(api_url_for_delete) }
-      else
-        display.push StringUtil.failure("Master file #{file_path} doesn't exist locally!")
-        Result.new(true, display)
-      end
+      Backend.wrap(connection).delete_file(self)
+    end
+
+    # Give a master language file a new path, together with its target files.
+    def rename(connection, destination)
+      Backend.wrap(connection).rename_file(self, destination)
     end
 
     def exists?
       File.exist?(file_path)
     end
 
-    protected
-
-    # Convenience method which returns the URL of the API endpoint for a locale.
-    def api_url
-      "#{Connection.project_path}/files/#{id}/locales/#{locale}"
-    end
-
-    def api_url_for_create
-      "#{Connection.project_path}/files"
-    end
-
-    def api_url_for_delete
-      "#{Connection.project_path}/files/#{id}"
-    end
-
+    # The checksum of the local file, with the algorithm of the API the file comes from:
+    # SHA-1 for API v1, MD5 for API v2. Empty when the file can't be read.
     def local_checksum
+      return digest.file(file_path).hexdigest if digest
+
       Digest::SHA1.hexdigest(File.read(file_path))
     rescue StandardError => _e
       ''
     end
 
-    private
+    # The local and remote checksums, as shown in the second column of a push or pull line.
+    def checksum_display
+      "#{StringUtil.checksumify(local_checksum.to_s)}..#{StringUtil.checksumify(remote_checksum.to_s)}"
+    end
 
     # The first two columns of a pull or push line: the file path, prefixed with
     # a star when its translations are not up to date, and the local and remote
     # checksums.
     def display_columns
-      [fresh ? file_path : "*#{file_path}", "#{StringUtil.checksumify(local_checksum.to_s)}..#{StringUtil.checksumify(remote_checksum.to_s)}"]
+      [fresh ? file_path : "*#{file_path}", checksum_display]
     end
 
     def make_directory
       dir = File.dirname(file_path)
       FileUtils.mkpath(dir) unless File.exist?(file_path) || dir == '.'
-    end
-
-    def with_display(display)
-      Concurrency.with_retries do
-        response = yield
-        display.push HttpResponse.status_label(response)
-      end
-      Result.new(true, display)
-    rescue StandardError => e
-      display.push StringUtil.failure("An error occured: #{e.message}")
-      Result.new(false, display)
     end
 
   end

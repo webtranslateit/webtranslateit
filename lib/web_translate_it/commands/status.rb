@@ -8,7 +8,7 @@ module WebTranslateIt
 
       def call
         file_id = resolve_file_id
-        stats = JSON.parse(Project.fetch_stats(configuration.api_key, file_id))
+        stats = configuration.backend.stats(file_id)
         translated, proofread = check_completion(stats)
         exit 100 unless translated
         exit 101 unless proofread
@@ -21,7 +21,7 @@ module WebTranslateIt
         return nil unless parameters.any?
 
         name = parameters.first.strip
-        file = configuration.files.find { |f| name == f.file_path }
+        file = configuration.files_for(paths: [name]).first
         abort "File '#{name}' not found." unless file
 
         puts "Statistics for '#{name}':"

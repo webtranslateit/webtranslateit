@@ -8,6 +8,7 @@ require 'net/http'
 require 'net/https'
 require 'openssl'
 require 'uri'
+require 'digest/md5'
 require 'digest/sha1'
 require 'English'
 require 'tempfile'
@@ -22,6 +23,7 @@ require 'web_translate_it/util/http_response'
 require 'web_translate_it/util/concurrency'
 require 'web_translate_it/util/prompt'
 require 'web_translate_it/util/project_id_text'
+require 'web_translate_it/backend'
 require 'web_translate_it/configuration'
 require 'web_translate_it/translation_file'
 require 'web_translate_it/api_resource'
@@ -48,16 +50,14 @@ require 'web_translate_it/project'
 
 module WebTranslateIt
 
-  def self.fetch_translations # rubocop:todo Metrics/AbcSize
-    config = Configuration.new
+  def self.fetch_translations
+    config = Configuration.new(Dir.pwd, '.wti', project_cache_ttl: 300)
     locale = I18n.locale.to_s
     return if config.ignore_locales.include?(locale)
 
     config.logger&.debug { "   Fetching #{locale} language file(s) from WebTranslateIt" }
-    WebTranslateIt::Connection.new(config.api_key) do |conn|
-      config.files.select { |file| [locale, I18n.locale.to_s].include?(file.locale) }.each do |file|
-        file.fetch(conn)
-      end
+    config.backend.session do |backend|
+      config.files_for(locale: locale).each { |file| file.fetch(backend) }
     end
   end
 

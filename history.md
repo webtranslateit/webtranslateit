@@ -1,3 +1,37 @@
+## Version 4.0.0 / 2026-12-10
+
+**`wti` now uses API v2 when the credential is an API token (`wti_…`), through the new `webtranslateit-sdk` gem.** Legacy project API keys keep using API v1. See "API tokens and API v2" in the readme.
+
+Breaking changes:
+
+* **Ruby 3.3 or newer is required** (was 3.0). Ruby 3.0 to 3.2 are end of life.
+* **New runtime dependency: `webtranslateit-sdk` (~> 0.2.0).**
+* **4.0.0 needs the new API v2 operations of the server** (file rename, locale create and delete, project statistics). Use an older `wti` until your server has them.
+* **`wti push` with an API token waits for the import to finish.** It prints the segments added and updated, prints parse errors with their line and exits `1` when the import fails. Before, it exited as soon as the upload was accepted. Use `--no-wait` for the old behaviour. An import still running when the wait ends (at least five minutes, up to 30 for many files) is reported as `outcome unknown (import N still running)` and exits `0`. When another import of the same file blocks the upload, nothing is pushed: `not pushed: another import is still running, try again`, exit `1`.
+* **`wti pull` with an API token compares MD5 checksums**, not SHA-1, and `--zip` is ignored (with a note): the manifest already limits the downloads to what changed.
+* **`wti status` with an API token** decides its exit code (`100`, `101`) from the counts of API v2, by the same rule as API v1: no translated segment at all exits `100`.
+* **`wti push --label` stays on API v1**, with the same token.
+* **A project which does not accept API tokens yet is not read through API v1 any more when you use a token.** `wti` says so and exits `1`.
+* **`Backend` replaces the connection which `Commands::Base#with_connection` yielded.** Code which subclasses a command and calls `file.fetch(connection)`, `file.upload(connection, ...)`, `file.create` or `file.delete` keeps working with a v1 connection; `TranslationFile#upload` no longer takes `rename_others:` and `destination_path:` for API v2, use `TranslationFile#rename`.
+* **`wti mv` with an API token no longer pushes the file's content**; it renames the file in the project, then pulls the files under their new names. It only takes source files: on the path of a translation it prints `<path> is a translation of <source path>; run the command on the source file` and exits `1`. `wti rm` does the same.
+* **`wti addlocale` and `wti rmlocale` exit `1` when the locale cannot be added or removed** (they printed the failure and exited `0`).
+* **`wti push` skips a translation of a format which cannot be uploaded** (Markdown, HTML, plain text) with `Skipped: translations of this format can't be uploaded`, instead of failing.
+* **`wti mv` with a legacy key stops when the rename was not successful**, which includes a network error (it used to go on to delete local files).
+* **`WebTranslateIt::Configuration#files` reads the manifest of every locale** with an API token; `files_for(locale:)` reads one locale only.
+
+Added:
+
+* `WTI_API_VERSION` (`1` or `2`) and `api_version:` in `.wti` to override the choice of API. The environment variable wins.
+* `wti push --no-wait`.
+* `wti init` writes `project_id` for API tokens. An organization token without `project_id` lists the projects it can reach.
+* `--debug` redacts the `Authorization` header and the API key from the HTTP output, on API v1 (including `push --label`) and on API v2.
+* A failing file (unreadable, unwritable) is reported on its line and the others carry on; pulled files are written atomically.
+* `wti diff` says why the remote file could not be fetched.
+* A rejected token in the threads of `wti pull` prints one friendly line, without backtraces.
+* `Rate limited. Will retry in N seconds.` is also printed for the retries of API v2, with notes for a busy server (503), a file still being imported and another import running, when the wait is over 2 seconds.
+* `AutoFetch` asks for a locale the project doesn't have without raising, and reads the project once per five minutes.
+* `wti mv` retries a few seconds later when a file is locked by an import, a download or an export.
+
 ## Version 3.5.0 / 2026-11-05
 
 * Support the new API tokens (project, personal, integration) besides the project API keys. The environment variable `WTI_PROJECT_API_KEY` and the `api_key` setting in `.wti` keep their names.

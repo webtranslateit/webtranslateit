@@ -2,8 +2,8 @@
 
 Gem::Specification.new do |s|
   s.name        = 'web_translate_it'
-  s.version     = '3.5.0'
-  s.required_ruby_version = '>= 3.0'
+  s.version     = '4.0.0'
+  s.required_ruby_version = '>= 3.3'
   s.summary     = 'A CLI tool to sync locale files with WebTranslateIt.com.'
   s.description = 'A Command Line Interface tool to push and pull language files to WebTranslateIt.com.'
   s.email       = 'support@webtranslateit.com'
@@ -15,6 +15,7 @@ Gem::Specification.new do |s|
   s.add_dependency 'json', '>= 2.5', '< 4'
   s.add_dependency 'optimist', '~> 3.0'
   s.add_dependency 'rubyzip', '>= 2.3', '< 4'
+  s.add_dependency 'webtranslateit-sdk', '~> 0.2.0'
 
   s.rdoc_options     = ['--main', 'readme.md']
   s.extra_rdoc_files = ['history.md', 'readme.md']

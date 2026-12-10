@@ -15,13 +15,22 @@ module WebTranslateIt
         else
           # `command_options[:zip]`, not `.zip`: Optimist's option hash falls back
           # to `method_missing`, and `Enumerable#zip` gets there first.
-          complete_success = command_options[:zip] ? pull_archives(files) : pull_files(files)
+          complete_success = zip? ? pull_archives(files) : pull_files(files)
           run_hook(configuration.after_pull, 'after_pull')
         end
         complete_success
       end
 
       private
+
+      # API v2 has no archive: its manifest already makes a pull read only what changed.
+      def zip?
+        return false unless command_options[:zip]
+        return true if configuration.backend.supports?(:archive)
+
+        puts 'Note: --zip is not needed with API tokens: files are pulled through the file manifest, and the ones which are up to date are skipped.'
+        false
+      end
 
       def select_files
         files = fetch_locales.flat_map { |locale| configuration.files_for(locale: locale) }.uniq
@@ -79,7 +88,7 @@ module WebTranslateIt
 
         by_path = files.to_h { |file| [file.file_path, file] }
         results, = Concurrency.concurrent_batch(locales, batch_size: 1, max_threads: command_options.threads) do |batch|
-          with_connection { |conn| batch.flat_map { |locale| save_archive(conn, locale, by_path) } }
+          with_connection { |backend| batch.flat_map { |locale| save_archive(backend, locale, by_path) } }
         end
         report_missing(files, results.to_h)
       end
@@ -88,8 +97,8 @@ module WebTranslateIt
       # server error, a truncated response — fails the files it was carrying
       # rather than aborting the whole pull and leaving the other threads to be
       # killed mid-write.
-      def save_archive(connection, locale, by_path)
-        extract(Project.fetch_zip(connection, locale: locale), by_path)
+      def save_archive(backend, locale, by_path)
+        extract(backend.archive(locale), by_path)
       rescue StandardError => e
         by_path.each_value.select { |file| locale.nil? || file.locale == locale }
                .map { |file| [file, file.failed("An error occured: #{e.message}")] }

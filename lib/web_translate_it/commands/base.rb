@@ -29,12 +29,24 @@ module WebTranslateIt
         exit 1
       end
 
-      # Yields a connection and returns the block's value. `Connection.new`
-      # returns the connection itself, so the block's value has to be captured.
-      def with_connection
-        result = nil
-        WebTranslateIt::Connection.new(configuration.api_key) { |conn| result = yield conn }
-        result
+      # Yields the backend of the project (see Backend), over a connection ready for requests,
+      # and returns the block's value.
+      def with_connection(&)
+        configuration.backend.session(&)
+      end
+
+      # API v2 finds a translation at its path too, with the id of its source file: deleting or
+      # renaming that id would act on the source and on every language. Says so, and returns whether
+      # there was any.
+      def translations?(files) # rubocop:todo Metrics/AbcSize
+        return false unless configuration.backend.api_version == 2
+
+        translations = files.select(&:master_id)
+        translations.each do |file|
+          source = configuration.files.find { |candidate| candidate.master_id.nil? && candidate.id == file.master_id }
+          puts StringUtil.failure("#{file.file_path} is a translation of #{source ? source.file_path : "file #{file.master_id}"}; run the command on the source file")
+        end
+        translations.any?
       end
 
       def run_hook(hook_command, label)

@@ -56,6 +56,15 @@ These options can be used to change this behaviour:
   * `--threads`:
     Number of parallel downloads. Defaults to 10.
 
+  * `--no-wait`:
+    With an API token, `wti push` waits for each import to end and reports the segments
+    added and updated, or the parse errors with their line. Use this option to return
+    as soon as the imports are queued.
+
+  * `--label`:
+    Apply a label to the changes. Not part of API v2 yet: `wti push --label` goes through
+    API v1, with the same API token.
+
 You may additionally ask for help:
  
   * `-h`, `--help`:
@@ -68,6 +77,15 @@ The first `wti` is used on a project, it must be configured.
 `wti init` will help you create a configuration file to sync with
 Web Translate It.
  
+## API TOKENS AND API V2
+
+When the credential is an API token (`wti_...`), `wti` talks to API v2. Any other credential
+(a legacy project API key) keeps using API v1. Set `WTI_API_VERSION=1` or `WTI_API_VERSION=2`,
+or `api_version:` in `.wti`, to choose; the environment variable wins. An organization token
+needs `project_id` in `.wti` (or `WTI_PROJECT_ID`). `wti pull --zip` is not needed with an
+API token. `wti status` exits 100 when a language is not completely translated, and 101 when
+it is not completely proofread.
+
 ## EXAMPLES
  
     $ wti push
