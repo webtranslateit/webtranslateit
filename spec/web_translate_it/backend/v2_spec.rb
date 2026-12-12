@@ -252,6 +252,34 @@ describe WebTranslateIt::Backend::V2 do
     end
   end
 
+  describe '#save' do
+    it 'refuses a path which leads out of the project directory', :aggregate_failures do
+      result = backend.save(build_file('../evil.yml'), 'x')
+
+      expect([result.success, result.output.last]).to match [false, /outside the project directory/]
+      expect(File).not_to exist('../evil.yml')
+    end
+  end
+
+  describe '#archive' do
+    let(:url) { "#{api_base}/projects/12/archives" }
+
+    it 'reports the progress every 30 seconds' do
+      stub_request(:post, url).to_return(json_response(202, archive_body(status: 'queued', files_total: 0)))
+      stub_request(:get, "#{url}/5").to_return(*Array.new(40) { json_response(200, archive_body(status: 'processing', files_done: 1)) }, json_response(200, archive_body('zip')))
+      stub_request(:get, "#{url}/5/content").to_return(status: 200, body: 'zip')
+
+      expect { expect(backend.archive(nil)).to eq 'zip' }
+        .to output("WebTranslateIt is building an archive of the files...\nWebTranslateIt is building an archive of the files... 1 of 2 files done.\n").to_stdout
+    end
+
+    it 'has none when the server does not know archives' do
+      stub_request(:post, url).to_return(error_response(404, 'not_found', message: 'Not found'))
+
+      expect { expect(backend.archive(%w[fr])).to be_nil }.to output(/Couldn't get an archive of the files: Not found/).to_stdout
+    end
+  end
+
   describe 'a rate limit' do
     let(:file) { build_file('config/fr.yml') }
 
@@ -389,6 +417,7 @@ describe WebTranslateIt::Backend::V2 do
 
   describe '#upload_many' do
     let(:files) { [build_file('a/fr.yml', id: 1, checksum: 'x'), build_file('b/fr.yml', id: 2, checksum: 'x')] }
+    let(:bad) { {status: 'failed', errors: [{code: 'parse_error', message: 'bad', line: 3}]} }
 
     before do
       files.each { |file| write_local(file.file_path, "#{file.id}: 1") }
@@ -396,36 +425,56 @@ describe WebTranslateIt::Backend::V2 do
       stub_request(:put, put_url(2)).to_return(json_response(202, import_body(id: 8, status: 'queued')))
     end
 
-    it 'queues every upload, then waits for the imports together' do
-      stub_request(:get, "#{api_base}/projects/12/imports/7").to_return(json_response(200, import_body(id: 7)))
-      stub_request(:get, "#{api_base}/projects/12/imports/8").to_return(json_response(200, import_body(id: 8, status: 'failed', errors: [{code: 'parse_error', message: 'bad', line: 3}])))
+    # The list of imports, the newest first, as each poll finds it.
+    def stub_imports(*polls)
+      stub_request(:get, "#{api_base}/projects/12/imports?limit=500").to_return(*polls.map { |imports| json_response(200, list_body(imports)) })
+    end
+
+    it 'queues every upload, then waits for the imports together, with one request', :aggregate_failures do
+      list = stub_imports([import_body(id: 8, **bad), import_body(id: 7)])
       seen = []
       results = backend.upload_many(files) { |file, result| seen << [file.id, result.success] }
 
       expect(results.map(&:success)).to eq [true, false]
       expect(seen).to eq [[1, true], [2, false]]
+      expect(list).to have_been_requested.once
     end
 
     it 'keeps the notes of the failed import on its result' do
-      stub_request(:get, "#{api_base}/projects/12/imports/7").to_return(json_response(200, import_body(id: 7)))
-      stub_request(:get, "#{api_base}/projects/12/imports/8").to_return(json_response(200, import_body(id: 8, status: 'failed', errors: [{code: 'parse_error', message: 'bad', line: 3}])))
+      stub_imports([import_body(id: 8, **bad), import_body(id: 7)])
 
       expect(backend.upload_many(files) { nil }.last.notes).to eq ['line 3: bad']
     end
 
-    it 'polls no faster than twice a second' do
-      stub_request(:get, "#{api_base}/projects/12/imports/7").to_return(json_response(200, import_body(id: 7)))
-      stub_request(:get, "#{api_base}/projects/12/imports/8").to_return(json_response(200, import_body(id: 8, status: 'processing')), json_response(200, import_body(id: 8)))
+    it 'polls once a second' do
+      stub_imports([import_body(id: 8, status: 'processing'), import_body(id: 7, status: 'processing')], [import_body(id: 8), import_body(id: 7)])
       backend.upload_many(files) { nil }
 
-      expect(sleeps.sum).to be >= 1.0
+      expect(sleeps).to eq [1.0]
     end
 
     it 'reports the imports still running when they do not end in time' do
-      stub_request(:get, %r{/imports/}).to_return { |req| json_response(200, import_body(id: req.uri.path[/\d+\z/].to_i, status: 'processing')) }
+      stub_imports([import_body(id: 8, status: 'processing'), import_body(id: 7, status: 'processing')])
       results = backend.upload_many(files) { nil }
 
       expect(results.map { |r| [r.success, r.output.last] }).to match [[true, /outcome unknown \(import 7 still running\)/], [true, /outcome unknown \(import 8 still running\)/]]
+    end
+
+    it 'fails only the files whose import is gone', :aggregate_failures do
+      stub_imports([import_body(id: 8)])
+      stub_request(:get, "#{api_base}/projects/12/imports/7").to_return(error_response(404, 'not_found'))
+      results = backend.upload_many(files) { nil }
+
+      expect(results.map(&:success)).to eq [false, true]
+      expect(results.first.output.last).to include 'import 7 is gone'
+    end
+
+    it 'does not say an import failed when the server cannot be asked', :aggregate_failures do
+      stub_request(:get, "#{api_base}/projects/12/imports?limit=500").to_return(error_response(500, 'internal_error'))
+      results = backend.upload_many(files) { nil }
+
+      expect(results.map(&:success)).to eq [false, false]
+      expect(results.map { |r| r.output.last }).to match [/outcome unknown \(import 7\): Server temp/, /outcome unknown \(import 8\): Server temp/]
     end
 
     it 'does not wait with --no-wait' do

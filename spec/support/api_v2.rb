@@ -60,6 +60,16 @@ module ApiV2Helpers
      created_by: {type: 'system', id: nil, name: nil}, created_at: '2026-12-01T10:00:00Z'}.merge(extra)
   end
 
+  def archive_body(content = nil, status: 'succeeded', **extra)
+    {id: 5, project_id: 12, status: status, locale_codes: %w[de fr], files_total: 2, files_done: 0, size: content&.bytesize,
+     checksum: content && Digest::MD5.hexdigest(content), skipped_files: [], error: nil, created_at: '2026-12-01T10:00:00Z',
+     started_at: nil, finished_at: nil, expires_at: nil}.merge(extra)
+  end
+
+  def zip_of(entries)
+    Zip::OutputStream.write_buffer { |zip| entries.each { |name, content| zip.put_next_entry(name) && zip.write(content) } }.string
+  end
+
   def stats_entry(code, source: false, total: 10, untranslated: 0, unproofread: 0, unverified: 0, proofread: 10)
     counts = {total: total, untranslated: untranslated, unproofread: unproofread, unverified: unverified, proofread: proofread, hidden: 0, obsolete: 0}
     {locale_code: code, name: code, source: source, computed_at: nil, segments: counts, words: counts, characters: counts}

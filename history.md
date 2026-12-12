@@ -1,36 +1,83 @@
-## Version 4.0.0 / 2026-12-10
+## Version 4.0.0 / 2026-12-12
 
-**`wti` now uses API v2 when the credential is an API token (`wti_…`), through the new `webtranslateit-sdk` gem.** Legacy project API keys keep using API v1. See "API tokens and API v2" in the readme.
+**`wti` now talks to API v2 when you use an API token (`wti_…`).** With a legacy project API key it keeps using API v1, as before.
 
-Breaking changes:
+### Are you affected?
+
+| You use | What happens when you upgrade |
+| --- | --- |
+| A legacy project API key | `wti` stays on API v1 and works as before, apart from the changes under "For everyone". |
+| An API token (`wti_…`) | `wti` moves to API v2. Read "With an API token", above all if you run `wti push` in CI. |
+| Ruby 3.0, 3.1 or 3.2 | `wti` 4 does not install. Upgrade Ruby, or stay on `wti` 3.5. |
+
+To keep an API token on API v1, set the environment variable `WTI_API_VERSION=1`, or add `api_version: 1` to `.wti`. The environment variable wins.
+
+### Why two APIs, and for how long
+
+API v2 tells you what happened: a push knows whether its import worked, errors have a clear reason, and an archive of thousands of files is built in the background. It only accepts API tokens, and many projects still use a legacy key, so `wti` speaks both.
+
+* **All of `wti` 4.x supports API v1 and API v2.** You can upgrade now and move to an API token later. To move, create a token in Project settings → API, and put it where your legacy key was.
+* **A later major version (5.0 at the earliest) may drop API v1 from `wti`.** It will not do so before API v2 covers everything `wti` does, `push --label` included, and before `wti` has warned users of legacy keys for at least 12 months.
+* **API v1 itself is not going away.** Older versions of `wti` and your own scripts keep working.
+
+### For everyone
 
 * **Ruby 3.3 or newer is required** (was 3.0). Ruby 3.0 to 3.2 are end of life.
-* **New runtime dependency: `webtranslateit-sdk` (~> 0.2.0).**
-* **4.0.0 needs the new API v2 operations of the server** (file rename, locale create and delete, project statistics). Use an older `wti` until your server has them.
-* **`wti push` with an API token waits for the import to finish.** It prints the segments added and updated, prints parse errors with their line and exits `1` when the import fails. Before, it exited as soon as the upload was accepted. Use `--no-wait` for the old behaviour. An import still running when the wait ends (at least five minutes, up to 30 for many files) is reported as `outcome unknown (import N still running)` and exits `0`. When another import of the same file blocks the upload, nothing is pushed: `not pushed: another import is still running, try again`, exit `1`.
-* **`wti pull` with an API token compares MD5 checksums**, not SHA-1, and `--zip` is ignored (with a note): the manifest already limits the downloads to what changed.
-* **`wti status` with an API token** decides its exit code (`100`, `101`) from the counts of API v2, by the same rule as API v1: no translated segment at all exits `100`.
-* **`wti push --label` stays on API v1**, with the same token.
-* **A project which does not accept API tokens yet is not read through API v1 any more when you use a token.** `wti` says so and exits `1`.
-* **`Backend` replaces the connection which `Commands::Base#with_connection` yielded.** Code which subclasses a command and calls `file.fetch(connection)`, `file.upload(connection, ...)`, `file.create` or `file.delete` keeps working with a v1 connection; `TranslationFile#upload` no longer takes `rename_others:` and `destination_path:` for API v2, use `TranslationFile#rename`.
-* **`wti mv` with an API token no longer pushes the file's content**; it renames the file in the project, then pulls the files under their new names. It only takes source files: on the path of a translation it prints `<path> is a translation of <source path>; run the command on the source file` and exits `1`. `wti rm` does the same.
-* **`wti addlocale` and `wti rmlocale` exit `1` when the locale cannot be added or removed** (they printed the failure and exited `0`).
-* **`wti push` skips a translation of a format which cannot be uploaded** (Markdown, HTML, plain text) with `Skipped: translations of this format can't be uploaded`, instead of failing.
-* **`wti mv` with a legacy key stops when the rename was not successful**, which includes a network error (it used to go on to delete local files).
-* **`WebTranslateIt::Configuration#files` reads the manifest of every locale** with an API token; `files_for(locale:)` reads one locale only.
-
-Added:
-
-* `WTI_API_VERSION` (`1` or `2`) and `api_version:` in `.wti` to override the choice of API. The environment variable wins.
-* `wti push --no-wait`.
-* `wti init` writes `project_id` for API tokens. An organization token without `project_id` lists the projects it can reach.
-* `--debug` redacts the `Authorization` header and the API key from the HTTP output, on API v1 (including `push --label`) and on API v2.
-* A failing file (unreadable, unwritable) is reported on its line and the others carry on; pulled files are written atomically.
+* **New dependency: the `webtranslateit-sdk` gem**, which talks to API v2.
+* **`wti mv` stops and exits `1` when the file could not be renamed.** It used to go on, and delete the local translation files.
+* `wti addlocale` and `wti rmlocale` print one line when the locale cannot be added or removed, instead of a backtrace. They still exit `1`.
+* `--debug` hides the `Authorization` header and the API key.
 * `wti diff` says why the remote file could not be fetched.
-* A rejected token in the threads of `wti pull` prints one friendly line, without backtraces.
-* `Rate limited. Will retry in N seconds.` is also printed for the retries of API v2, with notes for a busy server (503), a file still being imported and another import running, when the wait is over 2 seconds.
-* `AutoFetch` asks for a locale the project doesn't have without raising, and reads the project once per five minutes.
-* `wti mv` retries a few seconds later when a file is locked by an import, a download or an export.
+* A rejected credential in the threads of `wti pull` prints one line, without backtraces.
+
+### With an API token
+
+**`wti push` waits for the import, and fails when the import fails.** Before, it stopped as soon as the upload was accepted, so a file with a syntax error looked like a success.
+
+* All the files of a locale are uploaded first, then `wti` waits for their imports together. One request checks up to 500 imports.
+* Each file gets its line as soon as its import ends:
+
+| Line | Meaning | Exit code |
+| --- | --- | --- |
+| `OK (3 segments added, 2 updated)` | Imported. | `0` |
+| `Skipped` | The file is already up to date. | `0` |
+| `Import failed` | The reasons follow, with the line number when there is one. | `1` |
+| `outcome unknown (import N still running)` | The import is slow: `wti` stopped waiting, the import goes on. | `0` |
+| `outcome unknown (import N): ...` | The server could not be asked what became of the import. The reason follows. | `1` |
+| `not pushed: another import is still running, try again` | Another import of the same file did not end within 5 minutes. | `1` |
+
+* `wti` waits at least 5 minutes for the imports of a locale. Beyond 300 files it waits one more second per file, up to 30 minutes.
+* `wti push --no-wait` returns once the imports are queued, as before.
+
+**`wti pull` downloads what changed, and `wti pull --zip` is for large pulls.**
+
+* Without `--zip`, files that are up to date are skipped and the others take one request each. The API allows 600 requests a minute, so thousands of files take many minutes. This happens when nothing is there yet, as on a fresh CI checkout.
+* With `--zip`, WebTranslateIt builds one zip of all the locales you need in the background. `wti` waits for it, downloads it and writes the files that changed. Use it in CI when the project has hundreds of files or more.
+* The zip holds every file of those locales, even if few changed. When you have most files already, a pull without `--zip` is quicker.
+* `wti` waits up to 30 minutes for the zip, and prints its progress every 30 seconds. It keeps the zip in memory while it unpacks it. `--threads` only matters for the files downloaded one by one.
+* A file that cannot go in the zip, because it is being imported for instance, is downloaded on its own. When no zip can be had at all, `wti` says why and downloads the files one by one.
+* With a legacy key `--zip` still uses API v1: one request per locale, or a single one for the whole project.
+* Files are compared by their MD5 checksum instead of SHA-1, and are written atomically.
+
+**Other commands:**
+
+* **`wti mv` renames the file without uploading its content**, then pulls the files under their new names.
+* **`wti mv` and `wti rm` take source files only.** On a translation they name its source file and exit `1`.
+* **`wti push` skips translations of Markdown, HTML and plain text files**, which cannot be uploaded, instead of failing.
+* **`wti push --label` still goes through API v1**, with the same token.
+* **`wti status`** reads its counts from API v2. Its exit codes follow the same rule: `100` when a language is not completely translated, `101` when it is not completely proofread.
+* **An organization token needs `project_id`** in `.wti`, or `WTI_PROJECT_ID`. Without it, `wti` lists the projects it can reach. `wti init` writes it for you.
+* **A project that does not accept API tokens yet** stops `wti` with a message: let a manager enable them in Project settings → API, or use the legacy key.
+* A file that cannot be read or written is reported on its line, and the others carry on.
+* `wti` says what it is waiting for when a wait is over 2 seconds: the rate limit, a busy server, or a file that is being imported. `wti mv` and `wti rmlocale` retry when a file is locked.
+
+### If you use `wti` as a Ruby library
+
+* `Commands::Base#with_connection` yields a `Backend` rather than a connection. `file.fetch`, `file.upload`, `file.create` and `file.delete` still take a v1 connection.
+* `TranslationFile#upload` ignores `rename_others:` and `destination_path:` on API v2. Use `TranslationFile#rename`.
+* `Configuration#files` reads the files of every locale with an API token. `files_for(locale:)` reads one locale only.
+* `AutoFetch` no longer raises on a locale the project does not have, and reads the project once every five minutes with an API token.
+* `String`, `Term` and `Translation` still use API v1.
 
 ## Version 3.5.0 / 2026-11-05
 

@@ -47,9 +47,8 @@ module WebTranslateIt
         true
       end
 
-      # A file can wait for its import together with the other files pushed in the same run.
       def supports?(feature)
-        feature == :batch_wait
+        feature == :shared_archive
       end
 
       # One SDK client serves every thread.

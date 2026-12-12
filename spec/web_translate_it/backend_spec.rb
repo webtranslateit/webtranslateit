@@ -79,7 +79,7 @@ describe WebTranslateIt::Backend do
   describe 'supports?' do
     it 'tells API v1 from API v2' do
       v2 = described_class.for('wti_iw_secret')
-      expect([described_class::V1.new.supports?(:archive), v2.supports?(:archive), v2.supports?(:batch_wait)]).to eq [true, false, true]
+      expect([described_class::V1.new, v2].map { |backend| backend.supports?(:shared_archive) }).to eq [false, true]
     end
   end
 end

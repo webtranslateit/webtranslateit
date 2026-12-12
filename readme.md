@@ -111,7 +111,7 @@ What changes with an API token:
 
 * **The project is found from the token.** A project token belongs to one project. An organization token can reach several: `wti` lists them and asks for `project_id` in `.wti` (or `WTI_PROJECT_ID`). `wti init` writes `project_id` for API tokens.
 * **`wti push` waits for the import** to end, then prints how many segments were added and updated, or the parse errors with their line, and exits `1` if the import failed. An import which is still running when the wait ends is reported as `outcome unknown (import N still running)` and does not fail the push. If another import of the file blocks the upload, nothing is pushed and the push fails with `not pushed: another import is still running, try again`. Use `wti push --no-wait` to return as soon as the imports are queued, as API v1 does. When several files are pushed, their imports are queued first and waited for together.
-* **`wti pull` compares MD5 checksums** and asks for a file only when it changed. `--zip` is not needed, and is ignored with a note.
+* **`wti pull` compares MD5 checksums** and asks for a file only when it changed. On a large project with nothing there yet, as on a CI machine, use `wti pull --zip`: WebTranslateIt builds one zip of every locale you need in the background, and `wti` waits for it. A file the zip lacks is downloaded on its own.
 * **`wti mv`, `wti addlocale`, `wti rmlocale` and `wti status`** use API v2 as well. `wti status` decides its exit code from the counts of API v2: `100` when a language is not completely translated, `101` when it is translated but not completely proofread.
 * **`wti push --label`** is not part of API v2 yet: it goes through API v1, with the same token.
 * **`--debug` logs the HTTP exchange** with the `Authorization` header and the API key redacted, on API v1 and API v2, so the token stays out of your logs.
@@ -119,6 +119,8 @@ What changes with an API token:
 * **Rate limits** are retried, printing `Rate limited. Will retry in N seconds.` for waits over two seconds.
 
 The library classes `WebTranslateIt::String`, `Term` and `Translation` still use API v1.
+
+All of `wti` 4.x supports both APIs, so you can move to an API token when it suits you. See [the history](history.md) for what changes, and for how long API v1 stays.
 
 ## Using on multiple projects
 
@@ -238,7 +240,7 @@ Append `--help` for each command for more information. For instance:
   </tr>
   <tr>
     <td>wti pull --zip</td>
-    <td>Download the language files as zip archives: one request per locale instead of one per file, or a single request when the whole project is pulled. Much faster on projects with many files</td>
+    <td>Download the language files as zip archives: one archive for every locale with an API token; with a legacy key one request per locale, or a single one for the whole project. Much faster on projects with many files</td>
   </tr>
   <tr>
     <td>wti addlocale fr</td>

@@ -20,7 +20,10 @@ module WebTranslateIt
   #   add_locale(code), remove_locale(code)                           # Result
   #   remote_content(file)                # the file's bytes, or nil
   #   stats(file_id)                      # {locale => {'count_strings' => n, ...}} as API v1 shaped it
-  #   archive(locale)                     # a zip archive (API v1 only, see supports?(:archive))
+  #   outdated?(file, force:)             # whether the local file has to be fetched
+  #   archive(locales)                    # the bytes of a zip with the files of these locales, nil for the whole project;
+  #                                       # answers nil when there is none to be had (API v2 only)
+  #   save(file, content)                 # writes a file taken out of an archive; Result
   module Backend
 
     # An error to show to the user as one line, without a stack trace.
@@ -88,8 +91,17 @@ module WebTranslateIt
         false
       end
 
+      # :shared_archive   one archive holds any number of locales, and a file it lacks can be fetched on its own
       def supports?(_feature)
         false
+      end
+
+      def outdated?(file, force: false)
+        file.outdated?(force)
+      end
+
+      def save(file, content)
+        file.save(content)
       end
 
       # Uploads the files one after the other, yielding each file with its Result.

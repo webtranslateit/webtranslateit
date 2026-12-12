@@ -73,7 +73,7 @@ The first \fBwti\fR is used on a project, it must be configured\.
 \fBwti init\fR will help you create a configuration file to sync with Web Translate It\.
 .
 .SH "API TOKENS AND API V2"
-When the credential is an API token (\fBwti_\.\.\.\fR), \fBwti\fR talks to API v2\. Any other credential (a legacy project API key) keeps using API v1\. Set \fBWTI_API_VERSION=1\fR or \fBWTI_API_VERSION=2\fR, or \fBapi_version:\fR in \fB\.wti\fR, to choose; the environment variable wins\. An organization token needs \fBproject_id\fR in \fB\.wti\fR (or \fBWTI_PROJECT_ID\fR)\. \fBwti pull \-\-zip\fR is not needed with an API token\. \fBwti status\fR exits 100 when a language is not completely translated, and 101 when it is not completely proofread\.
+When the credential is an API token (\fBwti_\.\.\.\fR), \fBwti\fR talks to API v2\. Any other credential (a legacy project API key) keeps using API v1\. Set \fBWTI_API_VERSION=1\fR or \fBWTI_API_VERSION=2\fR, or \fBapi_version:\fR in \fB\.wti\fR, to choose; the environment variable wins\. An organization token needs \fBproject_id\fR in \fB\.wti\fR (or \fBWTI_PROJECT_ID\fR)\. \fBwti status\fR exits 100 when a language is not completely translated, and 101 when it is not completely proofread\.
 .
 .SH "EXAMPLES"
 .

@@ -15,10 +15,10 @@ module WebTranslateIt
 
       # Fetch a language file. A file which is current is skipped without a request, otherwise
       # the request is conditional on the local copy.
-      def download(file, force: false) # rubocop:todo Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+      def download(file, force: false) # rubocop:todo Metrics/AbcSize, Metrics/CyclomaticComplexity
         display = file.display_columns
         return refuse_path(file, display) if unsafe_path?(file.file_path)
-        return file.skipped if !force && current?(file)
+        return file.skipped unless outdated?(file, force: force)
 
         attempt(display) do
           etag = (file.local_checksum if !force && file.exists?).to_s
@@ -26,6 +26,35 @@ module WebTranslateIt
           result = client.download(project_id, file.id, file.locale, etag: etag)
           write(file, result.body) unless result.not_modified?
           Result.new(true, display + [StringUtil.success(result.not_modified? ? 'Skipped' : 'OK')])
+        end
+      end
+
+      # A file whose translations moved on has to be fetched too, whatever its checksum.
+      def outdated?(file, force: false)
+        force || !current?(file)
+      end
+
+      # One zip for every locale, built in the background by the server. Says why and answers nil when
+      # there is none to be had: the files can still be downloaded one by one.
+      def archive(locales)
+        polls = -1
+        client.archive(project_id, locales: locales) { |archive| report_archive(archive, polls += 1) }.body
+      rescue SDK::Error => e
+        message = V2Errors.message(e, debug: WebTranslateIt::Connection.debug)
+        raise Error, message if V2Errors.fatal?(e)
+
+        puts "Couldn't get an archive of the files: #{message}"
+        nil
+      end
+
+      # Writes a file taken out of an archive.
+      def save(file, content)
+        display = file.display_columns
+        return refuse_path(file, display) if unsafe_path?(file.file_path)
+
+        attempt(display) do
+          write(file, content)
+          Result.new(true, display + [StringUtil.success('OK')])
         end
       end
 
@@ -104,6 +133,14 @@ module WebTranslateIt
       end
 
       private
+
+      # One line every 30 seconds: CI services stop a job which says nothing for long.
+      def report_archive(archive, polls)
+        return if archive.status == 'succeeded' || !(polls % 30).zero?
+
+        progress = " #{archive.files_done} of #{archive.files_total} files done." if archive.files_total.to_i.positive?
+        puts "WebTranslateIt is building an archive of the files...#{progress}"
+      end
 
       # A file or language locked by a download, export or import answers 409 import_in_progress
       # with a Retry-After: wait that long, twice at most, then give up with the server's message.
@@ -225,7 +262,15 @@ module WebTranslateIt
         Result.new(true, display + [StringUtil.success("outcome unknown (import #{import&.id} still running)")])
       end
 
-      # Two polls a second, so the time to wait grows with the imports to poll.
+      # The upload was accepted, but the server does not say what became of it.
+      def outcome_unreadable(error, display, import)
+        message = V2Errors.message(error, debug: WebTranslateIt::Connection.debug)
+        raise Error, message if V2Errors.fatal?(error)
+
+        Result.new(false, display + [StringUtil.failure("outcome unknown (import #{import.id}): #{message}")])
+      end
+
+      # Many imports take longer to get through the server's queue.
       def batch_timeout(count)
         count.clamp(300, MAX_WAIT)
       end
@@ -242,8 +287,11 @@ module WebTranslateIt
       rescue SDK::WaitTimeoutError
         abandon(pending) { |result, display| outcome_unknown(display, result.import) }
         pending.each_value(&)
+      rescue SDK::NotFoundError # the other imports have ended
+        abandon(pending) { |result, display| Result.new(false, display + [StringUtil.failure("import #{result.import.id} is gone: the file was deleted")]) }
+        pending.each_value(&)
       rescue SDK::Error => e
-        abandon(pending) { |_result, display| failure(e, display) }
+        abandon(pending) { |result, display| outcome_unreadable(e, display, result.import) }
         pending.each_value(&)
       end
 

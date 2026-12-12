@@ -28,14 +28,73 @@ describe 'WebTranslateIt::Commands with API v2' do # rubocop:disable RSpec/Descr
       expect { expect(run(WebTranslateIt::Commands::Pull)).to be false }.to output(/File not found/).to_stdout
     end
 
-    it 'says --zip is not needed and uses the manifest' do
-      options[:zip] = true
-      stub_manifest(manifest_entry('config/fr.yml', checksum: 'aa'), locale: 'fr')
-      stub_manifest(locale: 'de')
-      stub_request(:get, content_url).to_return(status: 200, body: 'fr: 1')
+    describe 'with --zip' do
+      let(:archives_url) { "#{api_base}/projects/12/archives" }
+      let(:zip) { zip_of('config/fr.yml' => 'fr: 1', 'config/de.yml' => 'de: 1') }
 
-      expect { run(WebTranslateIt::Commands::Pull) }.to output(/--zip is not needed with API tokens/).to_stdout
-      expect(a_request(:get, /zip_file/)).not_to have_been_made
+      before do
+        options[:zip] = true
+        stub_manifest(manifest_entry('config/fr.yml', checksum: 'aa'), locale: 'fr')
+        stub_manifest(manifest_entry('config/de.yml', locale: 'de', file_id: 2, checksum: 'bb'), locale: 'de')
+        stub_request(:get, "#{archives_url}/5/content").to_return(status: 200, body: zip)
+      end
+
+      def pull(result)
+        expect { expect(run(WebTranslateIt::Commands::Pull)).to be result }
+      end
+
+      it 'takes every locale from one archive, and waits for it', :aggregate_failures do
+        create = stub_request(:post, archives_url).with(body: {locales: %w[de fr]}).to_return(json_response(202, archive_body(status: 'queued')))
+        stub_request(:get, "#{archives_url}/5").to_return(json_response(200, archive_body(zip)))
+
+        pull(true).to output(/building an archive.*using 1 archive request/m).to_stdout
+        expect([File.read('config/fr.yml'), File.read('config/de.yml')]).to eq ['fr: 1', 'de: 1']
+        expect(create).to have_been_requested.once
+        expect(a_request(:get, /locales.*content/)).not_to have_been_made
+      end
+
+      it 'downloads the files which are not in the archive one by one', :aggregate_failures do
+        partial = zip_of('config/de.yml' => 'de: 1')
+        stub_request(:post, archives_url).to_return(json_response(200, archive_body(partial)))
+        stub_request(:get, "#{archives_url}/5/content").to_return(status: 200, body: partial)
+        stub_request(:get, content_url).to_return(status: 200, body: 'fr: alone')
+
+        pull(true).to output(/1 file\(s\) not in the archive/).to_stdout
+        expect(File.read('config/fr.yml')).to eq 'fr: alone'
+      end
+
+      it 'downloads every file one by one when there is no archive to be had', :aggregate_failures do
+        stub_request(:post, archives_url).to_return(json_response(202, archive_body(status: 'failed', error: {code: 'timed_out', message: 'Interrupted.'})))
+        stub_request(:get, content_url).to_return(status: 200, body: 'fr: 1')
+        stub_request(:get, content_url(2, 'de')).to_return(status: 200, body: 'de: 1')
+
+        pull(true).to output(/Couldn't get an archive of the files: Interrupted/).to_stdout
+        expect([File.read('config/fr.yml'), File.read('config/de.yml')]).to eq ['fr: 1', 'de: 1']
+      end
+
+      it 'stops at an error which would repeat for every file' do
+        stub_request(:post, archives_url).to_return(error_response(402, 'organization_frozen', message: 'Frozen'))
+
+        expect { run(WebTranslateIt::Commands::Pull) }.to raise_error(WebTranslateIt::Backend::Error, /Payment required/)
+      end
+
+      it 'asks for no archive when every file is up to date' do
+        stub_manifest(manifest_entry('config/fr.yml', checksum: Digest::MD5.hexdigest('fr: 1')), locale: 'fr')
+        stub_manifest(locale: 'de')
+        write_local('config/fr.yml', 'fr: 1')
+
+        pull(true).to output(/Skipped/).to_stdout
+        expect(a_request(:post, archives_url)).not_to have_been_made
+      end
+
+      it 'fetches a file whose translations changed since its checksum' do
+        stub_manifest(manifest_entry('config/fr.yml', checksum: Digest::MD5.hexdigest('fr: 0'), up_to_date: false), locale: 'fr')
+        write_local('config/fr.yml', 'fr: 0')
+        stub_request(:post, archives_url).to_return(json_response(200, archive_body(zip)))
+
+        pull(true).to output.to_stdout
+        expect(File.read('config/fr.yml')).to eq 'fr: 1'
+      end
     end
 
     it 'downloads every file again with --force' do

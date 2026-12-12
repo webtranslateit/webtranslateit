@@ -19,10 +19,6 @@ module WebTranslateIt
         1
       end
 
-      def supports?(feature)
-        feature == :archive
-      end
-
       # Opens a keep-alive connection and yields a backend which uses it. Returns the block's value.
       def session
         result = nil
@@ -40,9 +36,9 @@ module WebTranslateIt
         JSON.parse(WebTranslateIt::Project.fetch_stats(api_key, file_id))
       end
 
-      # The zip archive of the project, or of one locale.
-      def archive(locale)
-        WebTranslateIt::Project.fetch_zip(@connection, locale: locale)
+      # The zip archive of the project, or of one locale: the API takes no more.
+      def archive(locales)
+        WebTranslateIt::Project.fetch_zip(@connection, locale: locales&.first)
       end
 
       # Fetch a language file. A file which is up to date is skipped, unless forced.
@@ -79,7 +75,7 @@ module WebTranslateIt
                 ['file', io]
               ]
               params += [['name', destination_path]] unless destination_path.nil?
-              return with_display(display) do
+              return with_display(display, strict: !destination_path.nil?) do
                 @connection.put(api_url(file)) { |req| req.set_form params, 'multipart/form-data' }
               end
             end
@@ -88,6 +84,7 @@ module WebTranslateIt
           end
         else
           display.push StringUtil.failure("Can't push #{file.file_path}. File doesn't exist locally.")
+          return Result.new(destination_path.nil?, display) # nothing was renamed
         end
         Result.new(true, display)
       end
@@ -125,13 +122,11 @@ module WebTranslateIt
       end
 
       def add_locale(code)
-        WebTranslateIt::Project.create_locale(@connection, code)
-        Result.new(true, [])
+        change_locales { WebTranslateIt::Project.create_locale(@connection, code) }
       end
 
       def remove_locale(code)
-        WebTranslateIt::Project.delete_locale(@connection, code)
-        Result.new(true, [])
+        change_locales { WebTranslateIt::Project.delete_locale(@connection, code) }
       end
 
       private
@@ -144,12 +139,21 @@ module WebTranslateIt
         "#{project_path}/files/#{file.id}/locales/#{file.locale}"
       end
 
-      def with_display(display)
+      def change_locales
+        yield
+        Result.new(true, [])
+      rescue StandardError => e
+        Result.new(false, [StringUtil.failure(e.message)])
+      end
+
+      # An answer which is an error is shown, and is a success all the same unless `strict`.
+      def with_display(display, strict: false)
+        response = nil
         Concurrency.with_retries do
           response = yield
           display.push HttpResponse.status_label(response)
         end
-        Result.new(true, display)
+        Result.new(!strict || response.code.to_i < 400, display)
       rescue StandardError => e
         display.push StringUtil.failure("An error occured: #{e.message}")
         Result.new(false, display)
