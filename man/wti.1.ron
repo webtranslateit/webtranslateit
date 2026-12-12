@@ -47,14 +47,24 @@ These options can be used to change this behaviour:
     Use this option to bypass this check.
 
   * `--zip`:
-    Pull the language files as zip archives, one request per locale instead of one
-    request per file. Pulling the whole project, with `--all` and no ignored or needed
-    locales configured, takes a single request. Much faster on projects with many files.
-    Files already up to date are left alone, and only the locales needing an update
-    are requested.
+    Pull the language files as zip archives instead of one request per file. Much faster
+    on projects with many files. With an API token, WebTranslateIt builds one archive of
+    every locale in the background and `wti` waits for it. With a legacy key it takes one
+    request per locale, or a single one for the whole project (`--all` and no ignored or
+    needed locales configured). Files already up to date are left alone, and only the
+    locales needing an update are requested.
 
   * `--threads`:
     Number of parallel downloads. Defaults to 10.
+
+  * `--no-wait`:
+    With an API token, `wti push` waits for each import to end and reports the segments
+    added and updated, or the parse errors with their line. Use this option to return
+    as soon as the imports are queued.
+
+  * `--label`:
+    Apply a label to the changes. Not part of API v2 yet: `wti push --label` goes through
+    API v1, with the same API token.
 
 You may additionally ask for help:
  
@@ -68,6 +78,14 @@ The first `wti` is used on a project, it must be configured.
 `wti init` will help you create a configuration file to sync with
 Web Translate It.
  
+## API TOKENS AND API V2
+
+When the credential is an API token (`wti_...`), `wti` talks to API v2. Any other credential
+(a legacy project API key) keeps using API v1. Set `WTI_API_VERSION=1` or `WTI_API_VERSION=2`,
+or `api_version:` in `.wti`, to choose; the environment variable wins. An organization token
+needs `project_id` in `.wti` (or `WTI_PROJECT_ID`). `wti status` exits 100 when a language is not completely translated, and 101 when
+it is not completely proofread.
+
 ## EXAMPLES
  
     $ wti push

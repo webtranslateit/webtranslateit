@@ -25,7 +25,7 @@ wti lets you easily sync your language files with [WebTranslateIt.com](https://w
 
 ## Installation
 
-You will also need ruby to run `wti`. We require ruby version 3.0 or newer. On Linux or a Mac, it’s already installed. Install [RubyInstaller](http://rubyinstaller.org/) if you’re using Windows. [See detailed installation instructions for Windows users](https://github.com/webtranslateit/webtranslateit/wiki/Install-wti-on-Windows).
+You will also need ruby to run `wti`. We require ruby version 3.3 or newer. On Linux or a Mac, it’s already installed. Install [RubyInstaller](http://rubyinstaller.org/) if you’re using Windows. [See detailed installation instructions for Windows users](https://github.com/webtranslateit/webtranslateit/wiki/Install-wti-on-Windows).
 
 ``` bash
 $ gem install web_translate_it
@@ -101,6 +101,27 @@ Library users: `project_id` is process-wide. The last `WebTranslateIt::Configura
 
 Now you’re all set and you can use the `wti` commands on your project.
 
+### API tokens and API v2
+
+Since version 4.0, `wti` talks to [API v2](https://webtranslateit.com/api/v2/openapi.json) whenever the credential is an API token (`wti_…`), through the [webtranslateit-sdk](https://rubygems.org/gems/webtranslateit-sdk) gem. Any other credential, a legacy project API key, keeps using API v1. Nothing to configure: the credential decides. Version 4.0 needs the server's new API v2 operations (file rename, locale create and delete, project statistics); `rm` and `mv` take source files only.
+
+To choose yourself, set the `WTI_API_VERSION` environment variable to `1` or `2`, or `api_version: 1` (or `2`) in `.wti`. The environment variable wins. Forcing v2 with a legacy key stops with an error; forcing v1 with an API token works, since API v1 accepts tokens too.
+
+What changes with an API token:
+
+* **The project is found from the token.** A project token belongs to one project. An organization token can reach several: `wti` lists them and asks for `project_id` in `.wti` (or `WTI_PROJECT_ID`). `wti init` writes `project_id` for API tokens.
+* **`wti push` waits for the import** to end, then prints how many segments were added and updated, or the parse errors with their line, and exits `1` if the import failed. An import which is still running when the wait ends is reported as `outcome unknown (import N still running)` and does not fail the push. If another import of the file blocks the upload, nothing is pushed and the push fails with `not pushed: another import is still running, try again`. Use `wti push --no-wait` to return as soon as the imports are queued, as API v1 does. When several files are pushed, their imports are queued first and waited for together.
+* **`wti pull` compares MD5 checksums** and asks for a file only when it changed. On a large project with nothing there yet, as on a CI machine, use `wti pull --zip`: WebTranslateIt builds one zip of every locale you need in the background, and `wti` waits for it. A file the zip lacks is downloaded on its own.
+* **`wti mv`, `wti addlocale`, `wti rmlocale` and `wti status`** use API v2 as well. `wti status` decides its exit code from the counts of API v2: `100` when a language is not completely translated, `101` when it is translated but not completely proofread.
+* **`wti push --label`** is not part of API v2 yet: it goes through API v1, with the same token.
+* **`--debug` logs the HTTP exchange** with the `Authorization` header and the API key redacted, on API v1 and API v2, so the token stays out of your logs.
+* **A project which does not accept API tokens yet** answers with a message pointing to Project settings → API; `wti` never falls back to API v1 on its own. Use the project's legacy API key, or let a manager enable API tokens.
+* **Rate limits** are retried, printing `Rate limited. Will retry in N seconds.` for waits over two seconds.
+
+The library classes `WebTranslateIt::String`, `Term` and `Translation` still use API v1.
+
+All of `wti` 4.x supports both APIs, so you can move to an API token when it suits you. See [the history](history.md) for what changes, and for how long API v1 stays.
+
 ## Using on multiple projects
 
 Please refer to [our documentation about syncing multiple projects](https://github.com/webtranslateit/webtranslateit/wiki/Using-wti-with-multiple-projects).
@@ -142,7 +163,9 @@ Append `--help` for each command for more information. For instance:
       -i, --ignore-missing    Force WTI to not obsolete missing strings
       -n, --minor             Minor Changes. When pushing a master file, prevents
                               target translations to be flagged as `to_verify`.
-      -a, --label=<s>         Apply a label to the changes
+      -a, --label=<s>         Apply a label to the changes (uses API v1)
+      -w, --[no-]wait         Wait for the imports to finish (default); --no-wait
+                              returns once they are queued (API tokens)
       -c, --config=<s>        Path to a configuration file (default: .wti)
       --all                   DEPRECATED -- See `wti push --target` instead
       -d, --debug             Display debug information
@@ -217,7 +240,7 @@ Append `--help` for each command for more information. For instance:
   </tr>
   <tr>
     <td>wti pull --zip</td>
-    <td>Download the language files as zip archives: one request per locale instead of one per file, or a single request when the whole project is pulled. Much faster on projects with many files</td>
+    <td>Download the language files as zip archives: one archive for every locale with an API token; with a legacy key one request per locale, or a single one for the whole project. Much faster on projects with many files</td>
   </tr>
   <tr>
     <td>wti addlocale fr</td>
