@@ -5,7 +5,7 @@ PATH
       json (>= 2.5, < 4)
       optimist (~> 3.0)
       rubyzip (>= 2.3, < 4)
-      webtranslateit-sdk (~> 0.2.0)
+      webtranslateit-sdk (~> 0.3.0)
 
 GEM
   remote: https://rubygems.org/
@@ -92,7 +92,7 @@ GEM
       addressable (>= 2.8.0)
       crack (>= 0.3.2)
       hashdiff (>= 0.4.0, < 2.0.0)
-    webtranslateit-sdk (0.2.0)
+    webtranslateit-sdk (0.3.0)
       faraday (>= 2.0, < 3)
       faraday-multipart (~> 1.0)
       logger
