@@ -29,13 +29,17 @@ module WebTranslateIt
     # Process items in parallel using a thread pool.
     # Yields each batch (array of items) to the block; collects return values.
     # Returns [results, n_threads] where results is a flat array of block return values.
-    def self.concurrent_batch(items, batch_size: 3, max_threads: 10, &block)
+    def self.concurrent_batch(items, batch_size: 3, max_threads: 10, &block) # rubocop:todo Metrics/AbcSize, Metrics/MethodLength
       n_threads = [(items.size.to_f / batch_size).ceil, max_threads].min
       n_threads = 1 if n_threads < 1
       threads = items.each_slice((items.size.to_f / n_threads).ceil).filter_map do |slice|
         next if slice.empty?
 
-        Thread.new(slice, &block)
+        # A failure is raised again by `value`, below, and reported once: no backtrace from the thread.
+        Thread.new(slice) do |batch|
+          Thread.current.report_on_exception = false
+          block.call(batch)
+        end
       end
       results = threads.flat_map(&:value)
       [results, n_threads]

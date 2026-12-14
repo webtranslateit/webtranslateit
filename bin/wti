@@ -62,7 +62,8 @@ when 'push'
     opt :merge, 'Force WTI to merge this file'
     opt :ignore_missing, 'Force WTI to not obsolete missing strings'
     opt :minor, 'Minor Changes. When pushing a master file, prevents target translations to be flagged as `to_verify`.'
-    opt :label,  'Apply a label to the changes', type: :string
+    opt :label,  'Apply a label to the changes (uses API v1)', type: :string
+    opt :wait,   'Wait for the imports to finish; --no-wait returns once they are queued (API tokens)', default: true
     opt :config, 'Path to a configuration file', short: '-c', default: '.wti'
     opt :debug,  'Display debug information'
   end
@@ -137,5 +138,8 @@ begin
   WebTranslateIt::Runner.new(command, command_options, ARGV, File.expand_path('.'))
 rescue Interrupt
   puts StringUtil.failure("\nQuitting...")
+  exit 1
+rescue WebTranslateIt::Backend::Error => e
+  puts StringUtil.failure("\nError: #{e.message}")
   exit 1
 end

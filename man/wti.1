@@ -51,6 +51,14 @@ Set the locale to push or pull explicitly\. For example \fBwti pull \-l fr\fR wi
 \fB\-\-force\fR
 The Web Translate It API use HTTP caching to be efficient, and check if your file needs to be updated by checking its modification date against the project’s latest activity\. Use this option to bypass this check\.
 .
+.TP
+\fB\-\-no\-wait\fR
+With an API token, \fBwti push\fR waits for each import to end and reports the segments added and updated, or the parse errors with their line\. Use this option to return as soon as the imports are queued\.
+.
+.TP
+\fB\-\-label\fR
+Apply a label to the changes\. Not part of API v2 yet: \fBwti push \-\-label\fR goes through API v1, with the same API token\.
+.
 .P
 You may additionally ask for help:
 .
@@ -63,6 +71,9 @@ The first \fBwti\fR is used on a project, it must be configured\.
 .
 .P
 \fBwti init\fR will help you create a configuration file to sync with Web Translate It\.
+.
+.SH "API TOKENS AND API V2"
+When the credential is an API token (\fBwti_\.\.\.\fR), \fBwti\fR talks to API v2\. Any other credential (a legacy project API key) keeps using API v1\. Set \fBWTI_API_VERSION=1\fR or \fBWTI_API_VERSION=2\fR, or \fBapi_version:\fR in \fB\.wti\fR, to choose; the environment variable wins\. An organization token needs \fBproject_id\fR in \fB\.wti\fR (or \fBWTI_PROJECT_ID\fR)\. \fBwti status\fR exits 100 when a language is not completely translated, and 101 when it is not completely proofread\.
 .
 .SH "EXAMPLES"
 .

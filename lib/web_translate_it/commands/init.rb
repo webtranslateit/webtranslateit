@@ -8,13 +8,15 @@ module WebTranslateIt
 
       ENV_API_KEY = 'WTI_PROJECT_API_KEY'
 
-      def call
+      def call # rubocop:todo Metrics/MethodLength
         puts '# Initializing project'
         Connection.hint_without_config_file = true
         validate_project_id
         api_key, path = read_parameters
         ensure_directory_exists(path)
-        project_info = JSON.parse(WebTranslateIt::Project.fetch_info(api_key))['project']
+        backend = Backend.for(api_key, project_id: Connection.project_id)
+        project_info = backend.project_info
+        @token_project_id = backend.project_id if backend.api_version == 2
         write_configuration(path, api_key, project_info)
         warn_if_key_committable(path) unless key_from_env?(api_key)
         print_success(project_info)
@@ -67,8 +69,8 @@ module WebTranslateIt
         puts "    and use `api_key: <%= ENV['#{ENV_API_KEY}'] %>` in `#{path}`."
       end
 
-      def git?(*args)
-        system('git', *args, out: File::NULL, err: File::NULL) == true
+      def git?(*)
+        system('git', *, out: File::NULL, err: File::NULL) == true
       end
 
       def print_success(project_info)
@@ -94,7 +96,7 @@ module WebTranslateIt
       end
 
       def print_setup_hints(project_info) # rubocop:todo Metrics/AbcSize, Metrics/MethodLength
-        if project_info['source_locale']['code'].nil? || project_info['target_locales'].size <= 1 || project_info['project_files'].none?
+        if project_info['source_locale']['code'].nil? || no_target_locale?(project_info) || no_files?(project_info)
           puts ''
           puts ' There are a few more things to set up:'
           puts ''
@@ -104,28 +106,37 @@ module WebTranslateIt
           puts '    Add the source locale with: `wti addlocale <locale_code>`'
           puts ''
         end
-        if project_info['target_locales'].size <= 1
+        if no_target_locale?(project_info)
           puts " *) You don't have a target locale setup."
           puts '    Add the first target locale with: `wti addlocale <locale_code>`'
           puts ''
         end
-        return unless project_info['project_files'].none?
+        return unless no_files?(project_info)
 
         puts " *) You don't have linguistic files setup."
         puts '    Add a master file with: `wti add <path/to/file.xml>`'
         puts ''
       end
 
+      def no_target_locale?(project_info)
+        project_info['target_locales'].size <= 1
+      end
+
+      def no_files?(project_info)
+        project_info.key?('file_count') ? project_info['file_count'].zero? : project_info['project_files'].none?
+      end
+
       def api_key_line(api_key)
         key_from_env?(api_key) ? "<%= ENV['#{ENV_API_KEY}'] %>" : api_key
       end
 
-      # Organization tokens reach a project by its numeric id only. Written when
-      # WTI_PROJECT_ID is set, so the generated file is unchanged otherwise.
+      # Organization tokens reach a project by its numeric id only. Written for API tokens, which
+      # then skip the lookup, and when WTI_PROJECT_ID is set; the generated file is unchanged otherwise.
       def project_id_block
-        return '' if ENV.fetch('WTI_PROJECT_ID', '').strip.empty?
+        id = @token_project_id || (Connection.project_id unless ENV.fetch('WTI_PROJECT_ID', '').strip.empty?)
+        return '' unless id
 
-        "\n# Project id, required for organization tokens. WTI_PROJECT_ID takes precedence over this value.\nproject_id: #{Connection.project_id}\n"
+        "\n# Project id, required for organization tokens. WTI_PROJECT_ID takes precedence over this value.\nproject_id: #{id}\n"
       end
 
       def generate_configuration(api_key, project_info)

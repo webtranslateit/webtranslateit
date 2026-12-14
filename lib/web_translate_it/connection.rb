@@ -74,7 +74,7 @@ module WebTranslateIt
       http = Net::HTTP::Proxy(proxy.host, proxy.port, proxy.user, proxy.password).new('webtranslateit.com', 443)
       http.use_ssl      = true
       http.open_timeout = http.read_timeout = 60
-      http.set_debug_output($stderr) if self.class.debug
+      http.set_debug_output(RedactedOutput.new($stderr, api_key)) if self.class.debug
       begin
         http.verify_mode = OpenSSL::SSL::VERIFY_PEER
         @http_connection = http.start
@@ -88,7 +88,34 @@ module WebTranslateIt
       yield self if block_given?
     end
 
-    # Caution: Net::HTTP's debug stream prints request headers, including Authorization.
+    # What Net::HTTP's debug stream may print of a credential: the Authorization header, and the API key
+    # itself, which API v1 once put in the path.
+    class RedactedOutput
+
+      REDACTED = '[REDACTED]'
+      PATTERNS = [
+        /(Authorization: *(?:Bearer |Basic |Token )?)[^\s\\"]+/i,
+        %r{(/api/projects/)(?!current\b|\d+\b)[^/\s"?\\]+}
+      ].freeze
+
+      def initialize(output, api_key = nil)
+        @output = output
+        @api_key = api_key.to_s
+      end
+
+      def <<(text)
+        @output << redact(text.to_s)
+        self
+      end
+
+      def redact(text)
+        text = PATTERNS.reduce(text) { |memo, pattern| memo.gsub(pattern) { "#{Regexp.last_match(1)}#{REDACTED}" } }
+        @api_key.empty? ? text : text.gsub(@api_key, REDACTED)
+      end
+
+    end
+
+    # The credential is redacted from the debug output.
     def self.turn_debug_on
       @debug = true
     end
@@ -97,12 +124,12 @@ module WebTranslateIt
       api_request(Net::HTTP::Get, path)
     end
 
-    def post(path, body: nil, &block)
-      api_request(Net::HTTP::Post, path, body: body, &block)
+    def post(path, body: nil, &)
+      api_request(Net::HTTP::Post, path, body: body, &)
     end
 
-    def put(path, body: nil, &block)
-      api_request(Net::HTTP::Put, path, body: body, &block)
+    def put(path, body: nil, &)
+      api_request(Net::HTTP::Put, path, body: body, &)
     end
 
     def delete(path)
