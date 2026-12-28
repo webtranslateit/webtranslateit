@@ -12,14 +12,16 @@ module WebTranslateIt
           error: 'Locale code missing.',
           usage: 'wti addlocale fr es ...'
         )
-        parameters.each do |param|
-          print StringUtil.success("Adding locale #{param.upcase}... ")
-          with_connection do |conn|
-            WebTranslateIt::Project.create_locale(conn, param)
-          end
-          puts 'Done.'
-        end
-        true
+        parameters.map { |param| add_locale(param) }.all?
+      end
+
+      private
+
+      def add_locale(param)
+        print StringUtil.success("Adding locale #{param.upcase}... ")
+        result = with_connection { |backend| backend.add_locale(param) }
+        puts(result.success ? 'Done.' : result.output.last)
+        result.success
       end
 
     end

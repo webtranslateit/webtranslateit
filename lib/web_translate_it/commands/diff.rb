@@ -35,7 +35,7 @@ module WebTranslateIt
         return local_missing(file) unless File.exist?(file.file_path)
 
         remote_content = file.fetch_remote_content(conn)
-        return remote_missing(file) unless remote_content
+        return remote_missing(file, conn.last_error) unless remote_content
 
         run_diff(file, remote_content)
       end
@@ -45,8 +45,8 @@ module WebTranslateIt
         false
       end
 
-      def remote_missing(file)
-        puts StringUtil.failure("Couldn't fetch remote file #{file.file_path}")
+      def remote_missing(file, reason)
+        puts StringUtil.failure("Couldn't fetch remote file #{file.file_path}#{": #{reason}" if reason}")
         false
       end
 

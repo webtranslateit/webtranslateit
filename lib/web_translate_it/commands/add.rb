@@ -30,8 +30,10 @@ module WebTranslateIt
         to_add.all? { |param| create_file(param, conn) }
       end
 
+      # API v1 takes the path with its spaces escaped, API v2 as it is.
       def create_file(param, conn)
-        file = TranslationFile.new(nil, param.gsub(/ /, '\\ '), nil, configuration.api_key)
+        path = conn.api_version == 1 ? param.gsub(/ /, '\\ ') : param
+        file = TranslationFile.new(nil, path, nil, configuration.api_key, digest: conn.digest)
         result = file.create(conn)
         puts StringUtil.array_to_columns(result.output)
         result.success

@@ -19,13 +19,20 @@ module WebTranslateIt
 
       private
 
-      def move_file(source, destination, conn)
+      def move_file(source, destination, conn) # rubocop:todo Metrics/MethodLength
+        master_files = configuration.files_for(paths: [source])
+        return false if translations?(master_files)
         return true unless Prompt.ask_yes_no("Are you sure you want to move the master file #{source} and its target files?", true)
 
         complete_success = true
-        configuration.files_for(paths: [source]).each do |master_file|
-          upload_and_move_master(master_file, source, destination, conn)
-          delete_old_target_files(master_file)
+        master_files.each do |master_file|
+          old_targets = configuration.target_files_for(master_file) # before the project moves them
+          unless upload_and_move_master(master_file, source, destination, conn)
+            complete_success = false
+            next
+          end
+
+          delete_old_target_files(old_targets)
           configuration.reload
           complete_success = fetch_new_target_files(master_file, conn)
           puts StringUtil.success('All done.') if complete_success
@@ -33,17 +40,20 @@ module WebTranslateIt
         complete_success
       end
 
-      def upload_and_move_master(master_file, source, destination, conn)
-        result = master_file.upload(conn, force: true, rename_others: true, destination_path: destination)
+      def upload_and_move_master(master_file, source, destination, conn) # rubocop:todo Naming/PredicateMethod
+        result = master_file.rename(conn, destination)
         puts StringUtil.array_to_columns(result.output)
-        return unless File.exist?(source)
+        return false unless result.success
 
-        File.rename(source, destination)
-        puts StringUtil.success("Moved master file #{master_file.file_path}.")
+        if File.exist?(source)
+          File.rename(source, destination)
+          puts StringUtil.success("Moved master file #{master_file.file_path}.")
+        end
+        true
       end
 
-      def delete_old_target_files(master_file)
-        configuration.target_files_for(master_file).each do |target_file|
+      def delete_old_target_files(targets)
+        targets.each do |target_file|
           FileUtils.rm_f(target_file.file_path)
         end
       end

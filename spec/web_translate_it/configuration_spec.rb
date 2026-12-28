@@ -64,7 +64,7 @@ describe WebTranslateIt::Configuration do
     end
 
     def write_config(project_id_line)
-      File.write(File.join(dir, '.wti'), "api_key: wti_ir_abc\n#{project_id_line}\n")
+      File.write(File.join(dir, '.wti'), "api_key: wti_ir_abc\napi_version: 1\n#{project_id_line}\n")
     end
 
     before { allow(WebTranslateIt::Project).to receive(:fetch_info).and_return(project_info.to_json) }
